@@ -128,9 +128,11 @@ export class Chunk {
     const positions = [];
     const normals = [];
     const uvs = [];
+    const indices = [];       // 每个面 4 顶点 -> 2 三角形，必须显式给索引
     const wPositions = [];
     const wNormals = [];
     const wUvs = [];
+    const wIndices = [];
 
     const wx0 = this.cx * CHUNK_SIZE;
     const wz0 = this.cz * CHUNK_SIZE;
@@ -141,6 +143,11 @@ export class Chunk {
 
     const yStart = Math.max(0, this.yMin);
     const yEnd = Math.min(CHUNK_HEIGHT - 1, this.yMax);
+
+    // 每个四边形压入 2 个三角形索引（非索引几何会被 Three.js 按 3 顶点硬切，导致跨面拉伸）
+    const quadIndices = (idx, base) => {
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    };
 
     // 判断面是否需要绘制
     const opaqueAt = (wx, wy, wz) => {
@@ -168,11 +175,13 @@ export class Chunk {
               if (nt === waterId) return;
               if (opaqueAt(wx + nx, y + ny, wz + nz)) return;
               const uv = uvTable[m.s];
+              const wBase = wPositions.length / 3;
               for (let k = 0; k < 4; k++) {
                 const c = corners[k];
                 wPositions.push(wx + c[0], y + c[1], wz + c[2]);
                 wNormals.push(nx, ny, nz);
               }
+              quadIndices(wIndices, wBase);
               const fuv = [[0, 0], [1, 0], [1, 1], [0, 1]];
               for (let k = 0; k < 4; k++) {
                 wUvs.push(uv.u0 + fuv[k][0] * (uv.u1 - uv.u0), uv.v0 + fuv[k][1] * (uv.v1 - uv.v0));
@@ -192,10 +201,12 @@ export class Chunk {
             const x0 = wx + 0.08, x1 = wx + 0.92, z0 = wz + 0.08, z1 = wz + 0.92;
             const addCrossQuad = (p0, p1, p2, p3, n) => {
               const quad = [p0, p1, p2, p3];
+              const base = positions.length / 3;
               for (let k = 0; k < 4; k++) {
                 positions.push(quad[k][0], quad[k][1], quad[k][2]);
                 normals.push(n[0], n[1], n[2]);
               }
+              quadIndices(indices, base);
               const fuv = [[0, 0], [1, 0], [1, 1], [0, 1]];
               for (let k = 0; k < 4; k++) {
                 uvs.push(uv.u0 + fuv[k][0] * (uv.u1 - uv.u0), uv.v0 + fuv[k][1] * (uv.v1 - uv.v0));
@@ -211,8 +222,10 @@ export class Chunk {
           if (m.r === 'flat') {
             const uv = uvTable[m.s];
             const h = 0.07;
+            const flatBase = positions.length / 3;
             positions.push(wx, y + h, wz + 1, wx + 1, y + h, wz + 1, wx + 1, y + h, wz, wx, y + h, wz);
             for (let k = 0; k < 4; k++) normals.push(0, 1, 0);
+            quadIndices(indices, flatBase);
             const fuv = [[0, 0], [1, 0], [1, 1], [0, 1]];
             for (let k = 0; k < 4; k++) {
               uvs.push(uv.u0 + fuv[k][0] * (uv.u1 - uv.u0), uv.v0 + fuv[k][1] * (uv.v1 - uv.v0));
@@ -236,10 +249,12 @@ export class Chunk {
             if (opaqueAt(wx + nx, y + ny, wz + nz)) continue;
             const uv = uvTable[def[4]];
             const corners = def[3];
+            const base = positions.length / 3;
             for (let k = 0; k < 4; k++) {
               positions.push(wx + corners[k][0], y + corners[k][1], wz + corners[k][2]);
               normals.push(nx, ny, nz);
             }
+            quadIndices(indices, base);
             const fuv = [[0, 0], [1, 0], [1, 1], [0, 1]];
             for (let k = 0; k < 4; k++) {
               uvs.push(uv.u0 + fuv[k][0] * (uv.u1 - uv.u0), uv.v0 + fuv[k][1] * (uv.v1 - uv.v0));
@@ -255,6 +270,7 @@ export class Chunk {
       geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
       geo.setAttribute('color', shadeColors(normals, 1));
+      geo.setIndex(new THREE.BufferAttribute(new Uint32Array(indices), 1));
       geo.computeBoundingSphere();
       this.mesh = new THREE.Mesh(geo, material);
       this.mesh.frustumCulled = true;
@@ -266,6 +282,7 @@ export class Chunk {
       geo.setAttribute('normal', new THREE.Float32BufferAttribute(wNormals, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(wUvs, 2));
       geo.setAttribute('color', shadeColors(wNormals, 0.94));
+      geo.setIndex(new THREE.BufferAttribute(new Uint32Array(wIndices), 1));
       geo.computeBoundingSphere();
       this.waterMesh = new THREE.Mesh(geo, waterMaterial);
       this.waterMesh.renderOrder = 2;
@@ -299,7 +316,7 @@ export class World {
     this.manifest = null;
     this.spawn = { x: 0.5, y: 66, z: 0.5, yaw: 0, pitch: 0 };
     this.available = new Set();
-    this.baseUrl = './assets/world/';
+    this.baseUrl = 'assets/world/';
     this.loadedCount = 0;
     this.wantCount = 0;
   }
@@ -308,7 +325,7 @@ export class World {
     return cx + ',' + cz;
   }
 
-  async init(manifestUrl = './assets/world/manifest.json', atlasUrl = './assets/blocks/blocks.json') {
+  async init(manifestUrl = 'assets/world/manifest.json', atlasUrl = 'assets/blocks/blocks.json') {
     const [blocksJson, manifest] = await Promise.all([
       fetch(atlasUrl).then((r) => r.json()),
       fetch(manifestUrl).then((r) => r.json()),
@@ -347,7 +364,7 @@ export class World {
     BlockType.AIR = 0;
 
     // 图集贴图
-    const img = await loadImage('./assets/blocks/atlas.png');
+    const img = await loadImage('assets/blocks/atlas.png');
     this.atlasImage = img;
     const tex = new THREE.Texture(img);
     tex.magFilter = THREE.NearestFilter;
