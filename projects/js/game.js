@@ -635,7 +635,7 @@ class Game {
     this._initScene();
 
     // 载入方块图集与存档清单
-    const manifest = await this.world.init('/assets/world/manifest.json', '/assets/blocks/blocks.json');
+    const manifest = await this.world.init('./assets/world/manifest.json', './assets/blocks/blocks.json');
 
     this._initPlayer();
     this._initHighlight();

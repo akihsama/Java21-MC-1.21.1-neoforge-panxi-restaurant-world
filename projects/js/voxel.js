@@ -299,7 +299,7 @@ export class World {
     this.manifest = null;
     this.spawn = { x: 0.5, y: 66, z: 0.5, yaw: 0, pitch: 0 };
     this.available = new Set();
-    this.baseUrl = '/assets/world/';
+    this.baseUrl = './assets/world/';
     this.loadedCount = 0;
     this.wantCount = 0;
   }
@@ -308,7 +308,7 @@ export class World {
     return cx + ',' + cz;
   }
 
-  async init(manifestUrl = '/assets/world/manifest.json', atlasUrl = '/assets/blocks/blocks.json') {
+  async init(manifestUrl = './assets/world/manifest.json', atlasUrl = './assets/blocks/blocks.json') {
     const [blocksJson, manifest] = await Promise.all([
       fetch(atlasUrl).then((r) => r.json()),
       fetch(manifestUrl).then((r) => r.json()),
@@ -347,7 +347,7 @@ export class World {
     BlockType.AIR = 0;
 
     // 图集贴图
-    const img = await loadImage('/assets/blocks/atlas.png');
+    const img = await loadImage('./assets/blocks/atlas.png');
     this.atlasImage = img;
     const tex = new THREE.Texture(img);
     tex.magFilter = THREE.NearestFilter;
